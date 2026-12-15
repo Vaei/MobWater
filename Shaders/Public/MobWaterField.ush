@@ -159,13 +159,16 @@ float MobWaterMeshExclusionAt(Texture2D Mask, SamplerState MaskSampler, float2 W
 
 	const float2 UV = Local / (A.zw * 2.0f) + 0.5f;
 
+	// Sampled before the bounds test: a tap inside a per-pixel branch has no defined mip.
+	const float Sampled = Texture2DSample(Mask, MaskSampler, UV).r;
+
 	// Outside the mask entirely, which a clamped sampler would otherwise answer with its border.
 	if (any(UV < 0.0f) || any(UV > 1.0f))
 	{
 		return 0.0f;
 	}
 
-	return saturate(Texture2DSample(Mask, MaskSampler, UV).r * B.z) * B.w;
+	return saturate(Sampled * B.z) * B.w;
 }
 
 /** The most any of the four outlines excludes, which is what the field's alpha carries. */

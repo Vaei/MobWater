@@ -161,7 +161,9 @@ void MobWaterEvaluate(
 	if (N > 6.5f) MobWaterAccumWave(A6, B6, SampleXY, Time, AmplitudeScale, SpeedScale, ChoppinessScale, N, Displacement, Slope, Fold);
 	if (N > 7.5f) MobWaterAccumWave(A7, B7, SampleXY, Time, AmplitudeScale, SpeedScale, ChoppinessScale, N, Displacement, Slope, Fold);
 
-	Normal = normalize(Slope);
+	// A lone wave at full steepness folds to a zero slope at its crest.
+	const float SlopeLenSq = dot(Slope, Slope);
+	Normal = SlopeLenSq > 1e-12f ? Slope * rsqrt(SlopeLenSq) : float3(0.0f, 0.0f, 1.0f);
 	Fold = saturate(Fold);
 }
 

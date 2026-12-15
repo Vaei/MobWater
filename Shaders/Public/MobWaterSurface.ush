@@ -277,12 +277,15 @@ float MobWaterFoamBands(float Foam, float Packed)
 	const float Bands = floor(Packed);
 	const float Separation = Packed - Bands;
 
+	// Before any return: a derivative taken after lanes of the quad have left has no defined value.
+	const float Scaled = saturate(Foam) * Bands;
+	const float ScaledWidth = fwidth(Scaled);
+
 	if (Bands < 1.0f || Foam <= 1e-4f)
 	{
 		return Foam;
 	}
 
-	const float Scaled = saturate(Foam) * Bands;
 	const float Stepped = saturate(ceil(Scaled) / Bands);
 
 	if (Separation <= 1e-4f)
@@ -296,7 +299,7 @@ float MobWaterFoamBands(float Foam, float Packed)
 
 	// Widened by a pixel so a ring a long way off does not alias into a dotted line, and held under
 	// half the band so a steep foam ramp cannot widen the cut until every band disappears.
-	const float Edge = min(fwidth(Scaled), Width * 0.5f) + 1e-4f;
+	const float Edge = min(ScaledWidth, Width * 0.5f) + 1e-4f;
 
 	return Stepped * (1.0f - smoothstep(Width - Edge, Width + Edge, frac(Scaled)));
 }
@@ -520,7 +523,9 @@ float3 MobWaterSunGlint(float3 Normal, float3 ViewDirection, float3 SunDirection
 
 	// SunDirection points the way the light travels, so the vector towards the sun is its negative.
 	const float3 ToSun = -normalize(SunDirection);
-	const float3 Half = normalize(ToSun + ViewDirection);
+	const float3 HalfSum = ToSun + ViewDirection;
+	// Zero when the sun is straight behind the surface; Above is zero there, but not against a NaN.
+	const float3 Half = HalfSum * rsqrt(max(dot(HalfSum, HalfSum), 1e-8f));
 
 	float Lobe = pow(saturate(dot(Normal, Half)), max(Gloss, 1.0f));
 
