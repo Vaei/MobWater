@@ -37,6 +37,9 @@
  */
 static constexpr float MobWaterRippleStep = 1.f / 60.f;
 
+/** How long the field goes on being stepped after the last push. The damping has flattened it well before this. */
+static constexpr float MobWaterRippleSettleTime = 10.f;
+
 /**
  * Where flat sits in the field's signed channels, mirroring MOB_WATER_RIPPLE_NEUTRAL.
  *
@@ -1042,6 +1045,13 @@ void UMobWaterSubsystem::TickRipples(float DeltaTime)
 		return;
 	}
 
+	// No body reads the field in game while its ripples are turned off
+	static const IConsoleVariable* RipplesShown = IConsoleManager::Get().FindConsoleVariable(TEXT("mob.Water.Ripples"));
+	if (RipplesShown && RipplesShown->GetInt() == 0 && GetWorld()->IsGameWorld())
+	{
+		return;
+	}
+
 #if WITH_EDITOR
 	// The field is one pair of render target assets, shared by every world that exists at once. An
 	// editor world keeps ticking while play is in progress, so both would step the same targets with
@@ -1159,6 +1169,28 @@ void UMobWaterSubsystem::TickRipples(float DeltaTime)
 		return;
 	}
 
+	// A flat field steps to a flat field, so a settled one only waits for the next push.
+	RippleQuietTime += Steps * MobWaterRippleStep;
+	if (RippleQuietTime > MobWaterRippleSettleTime)
+	{
+		if (!bFieldAsleep)
+		{
+			UKismetRenderingLibrary::ClearRenderTarget2D(GetWorld(), Target, MobWaterFieldFlat);
+			UKismetRenderingLibrary::ClearRenderTarget2D(GetWorld(), History, MobWaterFieldFlat);
+			bFieldAsleep = true;
+		}
+
+		StampMaterial->SetTextureParameterValue(TEXT("Source"), Target);
+		if (!StampDisturbers(Target, History, Steps * MobWaterRippleStep))
+		{
+			return;
+		}
+
+		RippleQuietTime = 0.f;
+		bFieldAsleep = false;
+		return;
+	}
+
 	StepMaterial->SetTextureParameterValue(TEXT("History"), History);
 	StepMaterial->SetScalarParameterValue(TEXT("Speed"), Settings->RippleSpeed);
 	StepMaterial->SetScalarParameterValue(TEXT("Damping"), Settings->RippleDamping);
@@ -1184,6 +1216,10 @@ void UMobWaterSubsystem::TickRipples(float DeltaTime)
 		if (Index < Steps - 1 || !StampDisturbers(Target, History, Steps * MobWaterRippleStep))
 		{
 			UKismetRenderingLibrary::DrawMaterialToRenderTarget(GetWorld(), History, CopyMaterial);
+		}
+		else
+		{
+			RippleQuietTime = 0.f;
 		}
 	}
 

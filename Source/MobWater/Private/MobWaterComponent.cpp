@@ -15,6 +15,56 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
 #include "SceneTypes.h"
+#include "UObject/UObjectIterator.h"
+
+namespace MobWaterQuality
+{
+	static TAutoConsoleVariable<int32> CVarRefraction(
+		TEXT("mob.Water.Refraction"),
+		1,
+		TEXT("0 draws every body of water without refraction, so it doesn't read the scene behind it."),
+		ECVF_Scalability);
+
+	static TAutoConsoleVariable<int32> CVarRipples(
+		TEXT("mob.Water.Ripples"),
+		1,
+		TEXT("0 draws every body of water without ripples."),
+		ECVF_Scalability);
+
+	static TAutoConsoleVariable<int32> CVarFoamTexture(
+		TEXT("mob.Water.FoamTexture"),
+		1,
+		TEXT("0 draws every body of water with plain foam in place of textured foam."),
+		ECVF_Scalability);
+
+	/** Only in game, so a level saved at a low quality setting keeps the materials it was authored with. */
+	static bool Allows(const UWorld* World, const TAutoConsoleVariable<int32>& Variable)
+	{
+		return !World || !World->IsGameWorld() || Variable.GetValueOnGameThread() != 0;
+	}
+
+	struct FRefreshSink
+	{
+		FRefreshSink()
+		{
+			const FConsoleVariableDelegate Refresh = FConsoleVariableDelegate::CreateStatic([](IConsoleVariable*)
+			{
+				for (TObjectIterator<UMobWaterComponent> It; It; ++It)
+				{
+					if (IsValid(*It) && It->IsRegistered())
+					{
+						It->ApplySurface();
+					}
+				}
+			});
+			CVarRefraction->SetOnChangedCallback(Refresh);
+			CVarRipples->SetOnChangedCallback(Refresh);
+			CVarFoamTexture->SetOnChangedCallback(Refresh);
+		}
+	};
+
+	static FRefreshSink RefreshSink;
+}
 
 // A write past the end of the primitive's data is not an error, it is a no-op, and the material then
 // reads zero forever with nothing logged. Three parameters were dead that way before this existed.
@@ -91,16 +141,16 @@ int32 UMobWaterComponent::WantedVariant() const
 	{
 		Variant |= MobWaterVariant::Foam;
 
-		if (bFoamTexture)
+		if (bFoamTexture && MobWaterQuality::Allows(GetWorld(), MobWaterQuality::CVarFoamTexture))
 		{
 			Variant |= MobWaterVariant::FoamTexture;
 		}
 	}
-	if (bRefraction)
+	if (bRefraction && MobWaterQuality::Allows(GetWorld(), MobWaterQuality::CVarRefraction))
 	{
 		Variant |= MobWaterVariant::Refraction;
 	}
-	if (bRipples)
+	if (bRipples && MobWaterQuality::Allows(GetWorld(), MobWaterQuality::CVarRipples))
 	{
 		Variant |= MobWaterVariant::Ripples;
 	}

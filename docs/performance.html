@@ -60,6 +60,21 @@ None of the numbers below is the real cost. Water is a translucent plane and the
 The vertex count is high because the wave sum happens there: eight Gerstner waves, unrolled, plus the shore attenuation and the four volumes the waves shoal against. It is paid per vertex of the surface mesh, so a lake's <b>Grid Resolution</b> and a river's <b>Segments Along</b> are vertex-shader settings as much as they are silhouette ones.
 </div>
 
+<h2>Low-end devices</h2>
+
+<p>These turn features off for the whole game. Set them in a device profile, or in the quality levels in <code>DefaultScalability.ini</code>. Each one swaps the water for an instance that compiles the feature out.</p>
+
+<div class="tw"><table>
+<thead><tr><th>Console variable</th><th>Default</th><th></th></tr></thead>
+<tbody>
+<tr><td><code>mob.Water.Refraction</code></td><td>1</td><td>0 draws all water without refraction, so it doesn't read the scene behind it.</td></tr>
+<tr><td><code>mob.Water.Ripples</code></td><td>1</td><td>0 draws all water without ripples, and stops simulating them.</td></tr>
+<tr><td><code>mob.Water.FoamTexture</code></td><td>1</td><td>0 draws plain foam instead of textured foam.</td></tr>
+</tbody>
+</table></div>
+
+<p>The ripple simulation also stops by itself ten seconds after the last ripple, and starts again with the next one.</p>
+
 <h2>Permutations</h2>
 
 <p><b>92 instances</b>: twenty five each for Box, Disc and Spline, and seventeen for the Ocean.</p>

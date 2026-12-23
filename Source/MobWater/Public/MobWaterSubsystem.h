@@ -370,6 +370,12 @@ protected:
 	/** Time owed to the field, which is stepped at a fixed rate rather than once a frame. */
 	float RippleAccumulator = 0.f;
 
+	/** Seconds since anything pushed the field. */
+	float RippleQuietTime = 0.f;
+
+	/** Whether the field has settled flat and isn't being stepped. */
+	bool bFieldAsleep = false;
+
 	int32 LastStampCount = -1;
 
 	/** Said once. There are more volumes than slots on every frame, not only the first. */
