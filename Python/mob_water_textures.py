@@ -33,24 +33,23 @@ FOAM_NAME = 'T_MobWaterFoam'
 NORMAL_SIZE = 256
 FOAM_SIZE = 256
 
-# 8 doubling four times is 8, 16, 32, 64, 128 - all factors of 256.
-# Few octaves and a coarse lattice. Five octaves puts detail down to a two-pixel lattice, and at any
-# tiling large enough to cover a pond that becomes a shimmer the size of a pixel - which on a
-# renderer with FXAA and no temporal filter is the worst thing that can be on a surface.
-NORMAL_BASE_PERIOD = 4
-NORMAL_OCTAVES = 3
+# Whole turns across the tile, longest wave to shortest. Anything shorter than an eighth of the
+# tile's texels becomes a shimmer the size of a pixel at pond tilings, which on a renderer with FXAA
+# and no temporal filter is the worst thing that can be on a surface.
+NORMAL_WAVES = 56
+NORMAL_MIN_TURNS = 3
+NORMAL_MAX_TURNS = 22
+
+# How far waves stray from the wind, in degrees either side.
+NORMAL_WIND_SPREAD = 75.0
 
 # Coarser still. Foam is clumps, and clumps smaller than the foam band itself just erode the band.
 FOAM_BASE_PERIOD = 4
 FOAM_OCTAVES = 3
 
-# How steep the generated surface is before its normal is taken. Higher is a rougher looking water
-# without changing the frequency content, which is the dial that actually reads as wind.
-NORMAL_STRENGTH = 0.9
-
-# How much finer the lattice is across the wind than along it. 3 is a clear direction without the
-# result reading as brushed metal, and it divides 256 at every octave.
-NORMAL_STRETCH = 3
+# Mean slope of the surface the normal is taken from. Higher is a rougher looking water without
+# changing the frequency content, which is the dial that actually reads as wind.
+NORMAL_SLOPE = 0.55
 
 
 def _log(msg):
@@ -100,17 +99,12 @@ def _hash(x, y, seed):
 
 
 def _value_noise(u, v, period, seed):
-    """Value noise on a square lattice that wraps at period, so the whole texture tiles."""
-    return _value_noise2(u, v, period, period, seed)
+    """Value noise on a square lattice that wraps at period, so the whole texture tiles.
 
-
-def _value_noise2(u, v, period_x, period_y, seed):
-    """Value noise on a lattice that can be finer in one axis than the other.
-
-    Water is not isotropic. Wind stretches ripples across its own direction, so noise with the same
-    frequency both ways reads as gravel or as beaten metal - never as a surface with something
-    blowing over it. Both periods still have to divide the texture or the tile seams.
+    Fine for clumps and masks. Never take a normal from it: the lattice's straight lines light up as
+    woven cloth.
     """
+    period_x = period_y = period
     fx = u * period_x
     fy = v * period_y
     x0 = int(math.floor(fx))
@@ -138,23 +132,48 @@ def _value_noise2(u, v, period_x, period_y, seed):
     return top + (bottom - top) * sy
 
 
-def _fbm(u, v, seed, octaves, base_period, stretch=1):
-    """Octaves of value noise. Stretch makes the lattice finer across v than along u.
-
-    An integer, because both periods have to keep dividing the texture as they double.
-    """
+def _fbm(u, v, seed, octaves, base_period):
+    """Octaves of value noise."""
     total = 0.0
     weight = 0.0
     amplitude = 1.0
     period = base_period
 
     for octave in range(octaves):
-        total += _value_noise2(u, v, period, period * stretch, seed + octave) * amplitude
+        total += _value_noise(u, v, period, seed + octave) * amplitude
         weight += amplitude
         amplitude *= 0.5
         period *= 2
 
     return total / weight if weight > 0.0 else 0.0
+
+
+def _wave_heights(size, seed):
+    """A tiling height field summed from waves running mostly with the wind.
+
+    Every wave makes a whole number of turns across the tile on both axes, so the sum tiles without
+    a lattice anywhere in it. Crests are narrower than troughs, as they are on water.
+    """
+    table = [math.exp(1.1 * (math.sin(math.tau * i / size) - 1.0)) for i in range(size)]
+    heights = [[0.0] * size for _ in range(size)]
+
+    for wave in range(NORMAL_WAVES):
+        t = (wave + 0.5) / NORMAL_WAVES
+        turns = NORMAL_MIN_TURNS * (NORMAL_MAX_TURNS / NORMAL_MIN_TURNS) ** t
+        # Golden ratio steps, so neighbouring wavelengths never share a heading.
+        angle = math.radians((wave * 0.618034 % 1.0 * 2.0 - 1.0) * NORMAL_WIND_SPREAD)
+        kx = int(round(turns * math.sin(angle)))
+        ky = int(round(turns * math.cos(angle)))
+        phase = int(_hash(wave, 2, seed) * size)
+        amplitude = turns ** -1.15
+
+        for y in range(size):
+            row = heights[y]
+            offset = ky * y + phase
+            for x in range(size):
+                row[x] += table[(kx * x + offset) % size] * amplitude
+
+    return heights
 
 
 # ---------------------------------------------------------------------------
@@ -169,34 +188,20 @@ def _normal_rows():
     different way at random. This one is the derivative of something, so it shades like a shape.
     """
     size = NORMAL_SIZE
-    step = 1.0 / size
+    heights = _wave_heights(size, 11)
 
-    # Two fields crossed rather than one. A single stretched noise gives parallel corduroy; a second
-    # one stretched the other way breaks it into the interlocking cells that water actually shows,
-    # and being a product rather than a sum it keeps the troughs sharp and the crests separate.
-    heights = []
-    for y in range(size):
-        row = []
-        v = y / size
-        for x in range(size):
-            u = x / size
-            along = _fbm(u, v, 11, NORMAL_OCTAVES, NORMAL_BASE_PERIOD, NORMAL_STRETCH)
-            across = _fbm(v, u, 37, NORMAL_OCTAVES - 1, NORMAL_BASE_PERIOD, NORMAL_STRETCH)
-            row.append(along * 0.65 + across * 0.35)
-        heights.append(row)
+    # Wrapped lookups, so the derivative tiles as cleanly as the height does.
+    slopes = [[(heights[y][(x + 1) % size] - heights[y][(x - 1) % size],
+                heights[(y + 1) % size][x] - heights[(y - 1) % size][x]) for x in range(size)]
+              for y in range(size)]
+    mean = sum(math.hypot(dx, dy) for row in slopes for dx, dy in row) / (size * size)
+    scale = NORMAL_SLOPE / max(mean, 1e-9)
 
     rows = []
     for y in range(size):
         row = bytearray()
         for x in range(size):
-            # Wrapped lookups, so the derivative tiles as cleanly as the height does.
-            hl = heights[y][(x - 1) % size]
-            hr = heights[y][(x + 1) % size]
-            hd = heights[(y - 1) % size][x]
-            hu = heights[(y + 1) % size][x]
-
-            dx = (hr - hl) / (2.0 * step) * NORMAL_STRENGTH
-            dy = (hu - hd) / (2.0 * step) * NORMAL_STRENGTH
+            dx, dy = (d * scale for d in slopes[y][x])
 
             length = math.sqrt(dx * dx + dy * dy + 1.0)
             nx = -dx / length
